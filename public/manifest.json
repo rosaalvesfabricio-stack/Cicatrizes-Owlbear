@@ -1,0 +1,16 @@
+{
+  "name": "Cicatrizes RPG",
+  "version": "0.1.0",
+  "manifest_version": 1,
+  "description": "Fichas vinculadas a tokens, rolagens e painel de gerenciamento para Cicatrizes.",
+  "author": "Projeto Cicatrizes",
+  "icon": "./icon.svg",
+  "action": {
+    "title": "Painel do Mestre — Cicatrizes",
+    "icon": "./icon.svg",
+    "popover": "./index.html",
+    "width": 1100,
+    "height": 820
+  },
+  "background_url": "./background.html"
+}
