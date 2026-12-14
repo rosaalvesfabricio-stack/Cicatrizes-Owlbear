@@ -72,14 +72,14 @@ export type CharacterSheet = {
 };
 
 export const BASE_SKILLS: Omit<Skill, "points" | "bonus" | "kind">[] = [
-  { id: "visao", name: "Visão", attribute: "INT", base: 25, group: "Exploração" },
-  { id: "ouvir", name: "Ouvir", attribute: "INT", base: 20, group: "Exploração" },
-  { id: "furtividade", name: "Furtividade", attribute: "DES", base: 20, group: "Exploração" },
-  { id: "atletismo", name: "Atletismo", attribute: "FOR", base: 20, group: "Exploração" },
-  { id: "acrobacia", name: "Acrobacia", attribute: "DES", base: 15, group: "Exploração" },
-  { id: "sobrevivencia", name: "Sobrevivência", attribute: "INT", base: 10, group: "Exploração" },
-  { id: "navegacao", name: "Navegação", attribute: "INT", base: 10, group: "Exploração" },
-  { id: "rastreamento", name: "Rastreamento", attribute: "INT", base: 10, group: "Exploração" },
+  { id: "visao", name: "Visão", attribute: "INT", base: 25, group: "Exploração e Movimento" },
+  { id: "ouvir", name: "Ouvir", attribute: "INT", base: 20, group: "Exploração e Movimento" },
+  { id: "furtividade", name: "Furtividade", attribute: "DES", base: 20, group: "Exploração e Movimento" },
+  { id: "atletismo", name: "Atletismo", attribute: "FOR", base: 20, group: "Exploração e Movimento" },
+  { id: "acrobacia", name: "Acrobacia", attribute: "DES", base: 15, group: "Exploração e Movimento" },
+  { id: "sobrevivencia", name: "Sobrevivência", attribute: "INT", base: 10, group: "Exploração e Movimento" },
+  { id: "navegacao", name: "Navegação", attribute: "INT", base: 10, group: "Exploração e Movimento" },
+  { id: "rastreamento", name: "Rastreamento", attribute: "INT", base: 10, group: "Exploração e Movimento" },
   { id: "esquiva", name: "Esquiva", attribute: "DES", base: 10, group: "Resistência" },
   { id: "vigor", name: "Vigor", attribute: "CON", base: 10, group: "Resistência" },
   { id: "persuasao", name: "Persuasão", attribute: "CAR", base: 10, group: "Social" },
@@ -95,10 +95,10 @@ export const BASE_SKILLS: Omit<Skill, "points" | "bonus" | "kind">[] = [
   { id: "natureza", name: "Natureza", attribute: "INT", base: 10, group: "Conhecimento" },
   { id: "investigacao", name: "Investigação", attribute: "INT", base: 10, group: "Conhecimento" },
   { id: "idiomas", name: "Idiomas", attribute: "EDU", base: 1, group: "Conhecimento" },
-  { id: "primeiros-socorros", name: "Primeiros Socorros", attribute: "EDU", base: 10, group: "Técnicas" },
-  { id: "medicina", name: "Medicina", attribute: "EDU", base: 5, group: "Técnicas" },
-  { id: "arrombamento", name: "Arrombamento", attribute: "DES", base: 1, group: "Técnicas" },
-  { id: "arremesso", name: "Arremesso", attribute: "DES", base: 15, group: "Técnicas" },
+  { id: "primeiros-socorros", name: "Primeiros Socorros", attribute: "EDU", base: 10, group: "Técnicas e Cuidados" },
+  { id: "medicina", name: "Medicina", attribute: "EDU", base: 5, group: "Técnicas e Cuidados" },
+  { id: "arrombamento", name: "Arrombamento", attribute: "DES", base: 1, group: "Técnicas e Cuidados" },
+  { id: "arremesso", name: "Arremesso", attribute: "DES", base: 15, group: "Técnicas e Cuidados" },
 ];
 
 export function createDefaultSheet(name = "Novo Mercenário", ownerTokenId = ""): CharacterSheet {
@@ -153,16 +153,23 @@ export function normalizeSheet(value: unknown, fallbackName = "Novo Mercenário"
   const raw = value as Partial<CharacterSheet>;
   const attrs = raw.attributes && typeof raw.attributes === "object" ? raw.attributes : {};
   const skillInput = Array.isArray(raw.skills) ? raw.skills : base.skills;
-  const normalizedSkills = skillInput.map((skill, index) => ({
-    id: String(skill.id ?? `skill-${index}`),
-    name: String(skill.name ?? "Perícia"),
-    attribute: ATTRIBUTE_KEYS.includes(skill.attribute as AttributeKey) ? skill.attribute as AttributeKey : "INT",
-    base: numberOr(skill.base, 0),
-    points: numberOr(skill.points, 0),
-    bonus: numberOr(skill.bonus, 0),
-    group: String(skill.group ?? "Ofício"),
-    kind: skill.kind === "craft" ? "craft" as const : "fixed" as const,
-  }));
+  const normalizedSkills = skillInput.map((skill, index) => {
+    const kind = skill.kind === "craft" ? "craft" as const : "fixed" as const;
+    const id = String(skill.id ?? `skill-${index}`);
+    const official = kind === "fixed"
+      ? BASE_SKILLS.find((entry) => entry.id === id || entry.name.toLocaleLowerCase("pt-BR") === String(skill.name ?? "").toLocaleLowerCase("pt-BR"))
+      : undefined;
+    return {
+      id,
+      name: official?.name ?? String(skill.name ?? "Perícia"),
+      attribute: official?.attribute ?? (ATTRIBUTE_KEYS.includes(skill.attribute as AttributeKey) ? skill.attribute as AttributeKey : "INT"),
+      base: official?.base ?? numberOr(skill.base, 0),
+      points: numberOr(skill.points, 0),
+      bonus: numberOr(skill.bonus, 0),
+      group: official?.group ?? String(skill.group ?? "Ofício"),
+      kind,
+    };
+  });
   return {
     ...base,
     ...raw,
