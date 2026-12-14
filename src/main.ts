@@ -52,6 +52,21 @@ let activeTab = "base";
 let catalogSearch = "";
 let rollFilter = "";
 
+const OFFICIAL_RACES = [
+  "Humanos", "Orcs", "Goblins", "Elfos", "Felinos", "Povo Pedra",
+  "Avírios", "Anões", "Mikró", "Gnomos", "Caninos", "Flagelos", "Santos",
+];
+const OFFICIAL_ARCHETYPES = [
+  "Bárbaro", "Batedor", "Guerreiro", "Mago", "Fervoroso",
+  "Herdeiro", "Ocultista", "Mestre de Ofícios",
+];
+const OFFICIAL_SUBRACES: Record<string, string[]> = {
+  "Felinos": ["Cattus", "Leoninos", "Lynxari", "Onalis", "Panthari", "Mahiko"],
+  "Povo Pedra": ["Miúdo", "Comum", "Colosso"],
+  "Avírios": ["Corvos", "Falcões", "Corujas"],
+  "Caninos": ["Lobos", "Cães", "Raposas", "Chacais"],
+};
+
 function escapeHtml(value: unknown): string {
   return String(value ?? "").replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character] as string);
 }
@@ -343,6 +358,10 @@ function vitalCard(label: string, value: string, color: string): string { return
 function field(label: string, path: string, value: unknown, color = "amber", type = "text", placeholder = ""): string {
   return `<label class="field field-${color}">${label}<input data-path="${path}" type="${type}" value="${escapeHtml(value ?? "")}" placeholder="${escapeHtml(placeholder)}" ${type === "number" ? "step=any" : ""} /></label>`;
 }
+function selectField(label: string, path: string, value: string, options: string[], color = "amber", placeholder = "Não definido"): string {
+  const disabled = options.length === 0 ? "disabled" : "";
+  return `<label class="field field-${color}">${label}<select data-path="${path}" ${disabled}><option value="" ${value ? "" : "selected"}>${escapeHtml(placeholder)}</option>${options.map((option) => `<option value="${escapeHtml(option)}" ${value === option ? "selected" : ""}>${escapeHtml(option)}</option>`).join("")}</select></label>`;
+}
 function textArea(label: string, path: string, value: unknown, color = "amber", rows = 3): string {
   return `<label class="field field-${color}">${label}<textarea data-path="${path}" rows="${rows}">${escapeHtml(value ?? "")}</textarea></label>`;
 }
@@ -350,7 +369,7 @@ function sheetTabMarkup(tab: string, sheet: CharacterSheet, derived: ReturnType<
   if (tab === "base") {
     const attrCards = ATTRIBUTE_KEYS.map((key) => `<label class="attribute-card attr-${key === "FOR" || key === "CON" ? "rose" : key === "DES" || key === "TAM" ? "cyan" : key === "FÉ" ? "violet" : key === "EDU" ? "emerald" : "amber"}"><span>${key}</span><input data-attribute="${key}" type="number" min="1" max="100" value="${sheet.attributes[key] ?? ""}" placeholder="—" /><small>Bônus ${sheet.attributes[key] === null ? "—" : attributeBonusText(sheet.attributes[key])}</small></label>`).join("");
     const groups = [...new Set(sheet.skills.map((skill) => skill.group))];
-    return `<section class="sheet-grid two-col"><article class="panel-card accent-card amber-card"><div class="section-heading"><h3>Identidade do sobrevivente</h3><span>01 · REGISTRO</span></div><div class="form-grid">${field("Nome", "name", sheet.name, "amber", "text", "Nome do personagem")}${field("Jogador", "player", sheet.player, "cyan")}${field("Raça", "race", sheet.race, "violet")}${field("Sub-raça", "subrace", sheet.subrace, "violet")}${field("Arquétipo", "archetype", sheet.archetype, "rose")}${field("Conceito", "concept", sheet.concept, "emerald")}</div><label class="field field-amber">Porte<select data-path="size"><option value="" ${sheet.size === null ? "selected" : ""}>Não definido</option><option value="pequeno" ${sheet.size === "pequeno" ? "selected" : ""}>Pequeno</option><option value="medio" ${sheet.size === "medio" ? "selected" : ""}>Médio</option><option value="grande" ${sheet.size === "grande" ? "selected" : ""}>Grande</option></select></label></article>
+    return `<section class="sheet-grid two-col"><article class="panel-card accent-card amber-card"><div class="section-heading"><h3>Identidade do sobrevivente</h3><span>01 · REGISTRO</span></div><div class="form-grid">${field("Nome", "name", sheet.name, "amber", "text", "Nome do personagem")}${field("Jogador", "player", sheet.player, "cyan")}${selectField("Raça", "race", sheet.race, OFFICIAL_RACES, "violet", "Selecione a raça")}${selectField("Sub-raça", "subrace", sheet.subrace, OFFICIAL_SUBRACES[sheet.race] ?? [], "violet", "Não se aplica / não definida")}${selectField("Arquétipo", "archetype", sheet.archetype, OFFICIAL_ARCHETYPES, "rose", "Selecione o arquétipo")}${field("Conceito", "concept", sheet.concept, "emerald")}</div><label class="field field-amber">Porte<select data-path="size"><option value="" ${sheet.size === null ? "selected" : ""}>Não definido</option><option value="pequeno" ${sheet.size === "pequeno" ? "selected" : ""}>Pequeno</option><option value="medio" ${sheet.size === "medio" ? "selected" : ""}>Médio</option><option value="grande" ${sheet.size === "grande" ? "selected" : ""}>Grande</option></select></label></article>
       <article class="panel-card accent-card cyan-card"><div class="section-heading"><h3>Atributos fundamentais</h3><span>ESCALA 01–100</span></div><div class="attribute-grid">${attrCards}</div><p class="rule-note">Bônus conforme a faixa oficial do Manual v0.9. A ficha começa sem valores atribuídos; preencha os atributos após definir raça e criação. O manual estabelece teto inicial de perícia 60 antes de efeitos diversos; a ficha não bloqueia progressão posterior.</p></article></section>
       <article class="panel-card"><div class="section-heading"><h3>Valores derivados</h3><span>CALCULADOS AUTOMATICAMENTE</span></div><div class="derived-grid">${derivedItem("Iniciativa", numberText(derived.initiative), "(DES + INT) ÷ 2", "amber")}${derivedItem("Defesa base", numberText(derived.defenseBase), "DES ÷ 20", "cyan")}${derivedItem("Vida máxima", numberText(derived.hpMax), `(CON + TAM) ÷ ${sheet.size === "pequeno" ? 12 : sheet.size === "grande" ? 8 : sheet.size === "medio" ? 10 : "porte não definido"}`, "rose")}${derivedItem("Movimento", numberText(derived.movement, " m"), "Porte + bônus por DES", "emerald")}${derivedItem("Bônus de dano", derived.damageBonus ?? "—", `FOR + TAM = ${numberText(derived.strengthSize)}`, "orange")}</div></article>
       <article class="panel-card"><div class="section-heading"><h3>Perícias fixas</h3><span>150 PONTOS PESSOAIS · LIMITE 100%</span></div>${groups.map((group) => `<div class="skill-group"><h4>${escapeHtml(group)}</h4><div class="skill-grid">${sheet.skills.filter((skill) => skill.group === group).map((skill) => skillRow(skill, sheet)).join("")}</div></div>`).join("")}<div class="section-heading"><h3>Perícias de ofício</h3><button class="btn btn-small btn-outline" data-action="add-skill">+ Adicionar ofício</button></div><div class="skill-grid">${sheet.skills.filter((skill) => skill.kind === "craft").map((skill) => skillRow(skill, sheet)).join("") || `<p class="muted">Nenhuma perícia de ofício cadastrada.</p>`}</div></article>`;
@@ -417,7 +436,17 @@ function handleSheetInput(input: HTMLInputElement | HTMLTextAreaElement | HTMLSe
     if (item) { const key = input.dataset.itemProp as keyof InventoryEntry; (item as any)[key] = key === "quantity" ? Number(input.value) || 0 : input.value; scheduleSheetSave(); }
     return;
   }
-  if (input.dataset.path) { const value = input.dataset.path === "size" ? (input.value || null) : input.type === "number" ? (input.value === "" ? null : Number(input.value)) : input.value; setPath(currentSheet, input.dataset.path, value); scheduleSheetSave(); updateSheetDerived(); }
+  if (input.dataset.path) {
+    const path = input.dataset.path;
+    const value = path === "size" ? (input.value || null) : input.type === "number" ? (input.value === "" ? null : Number(input.value)) : input.value;
+    setPath(currentSheet, path, value);
+    if (path === "race") {
+      currentSheet.subrace = "";
+      renderSheet();
+    }
+    scheduleSheetSave();
+    updateSheetDerived();
+  }
 }
 function updateSheetDerived(): void {
   const derived = derivedValues(currentSheet!);
