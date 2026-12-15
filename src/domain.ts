@@ -16,6 +16,8 @@ export type Skill = {
   bonus: number;
   group: string;
   kind: "fixed" | "craft";
+  attackMode?: "normal" | "automatic";
+  notes?: string;
 };
 export type InventoryEntry = {
   id: string;
@@ -168,6 +170,7 @@ export function normalizeSheet(value: unknown, fallbackName = "Novo Mercenário"
       bonus: numberOr(skill.bonus, 0),
       group: official?.group ?? String(skill.group ?? "Ofício"),
       kind,
+      ...(kind === "craft" ? { attackMode: skill.attackMode === "automatic" ? "automatic" as const : "normal" as const, notes: String(skill.notes ?? "") } : {}),
     };
   });
   return {
