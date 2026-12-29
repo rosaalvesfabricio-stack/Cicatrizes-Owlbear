@@ -403,7 +403,7 @@ function renderMediaOverlay(): void {
     if (isGM) {
       player.addEventListener("play", () => { if (!mediaSyncApplying) void publishMediaState({ ...state, action: "play", currentTime: player.currentTime, updatedAt: Date.now() }); });
       player.addEventListener("pause", () => { if (!mediaSyncApplying && !player.ended) void publishMediaState({ ...state, action: "pause", currentTime: player.currentTime, updatedAt: Date.now() }); });
-      player.addEventListener("seeked", () => { if (!mediaSyncApplying) void publishMediaState({ ...state, action: "seek", currentTime: player.currentTime, updatedAt: Date.now() }); });
+      player.addEventListener("seeked", () => { if (!mediaSyncApplying) void publishMediaState({ ...state, action: player.paused ? "pause" : "play", currentTime: player.currentTime, updatedAt: Date.now() }); });
     }
   }
 }
