@@ -1,10 +1,8 @@
 import http from "node:http";
-import { Readable } from "node:stream";
 
 const PORT = Number(process.env.PORT || 8787);
 const BOT_TOKEN = process.env.DISCORD_BOT_TOKEN || "";
 const CHANNEL_ID = process.env.DISCORD_CHANNEL_ID || "";
-const GOOGLE_DRIVE_API_KEY = process.env.GOOGLE_DRIVE_API_KEY || "";
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || "";
 const MAX_BODY_BYTES = 16 * 1024;
 const RATE_LIMIT = new Map();
@@ -83,42 +81,6 @@ const server = http.createServer(async (request, response) => {
       "Vary": "Origin",
     });
     response.end();
-    return;
-  }
-
-  if (path === "/api/media/library" && request.method === "GET") {
-    const origin = checkOrigin(request, response); if (!origin) return;
-    if (!GOOGLE_DRIVE_API_KEY) { sendJson(response, 503, { error: "GOOGLE_DRIVE_API_KEY não foi configurada no backend." }, origin); return; }
-    const folderId = new URL(request.url || "/", `http://${request.headers.host || "localhost"}`).searchParams.get("folderId") || "";
-    if (!/^[a-zA-Z0-9_-]{10,}$/.test(folderId)) { sendJson(response, 400, { error: "ID de pasta do Drive inválido." }, origin); return; }
-    try {
-      const url = new URL("https://www.googleapis.com/drive/v3/files");
-      url.searchParams.set("key", GOOGLE_DRIVE_API_KEY);
-      url.searchParams.set("q", "'" + folderId + "' in parents and trashed = false");
-      url.searchParams.set("pageSize", "1000"); url.searchParams.set("orderBy", "name");
-      url.searchParams.set("fields", "files(id,name,mimeType,thumbnailLink,webViewLink),nextPageToken");
-      const driveResponse = await fetch(url); const payload = await driveResponse.json();
-      if (!driveResponse.ok) { console.error("Google Drive API", driveResponse.status, payload); sendJson(response, 502, { error: payload.error?.message || "Google Drive recusou a consulta." }, origin); return; }
-      const files = (payload.files || []).filter((file) => file.mimeType?.startsWith("image/") || file.mimeType?.startsWith("video/"));
-      sendJson(response, 200, { files }, origin);
-    } catch (error) { console.error("Falha Google Drive", error); sendJson(response, 502, { error: "Falha ao consultar o Google Drive." }, origin); }
-    return;
-  }
-
-  if (path.startsWith("/api/media/file/") && request.method === "GET") {
-    const origin = checkOrigin(request, response); if (!origin) return;
-    if (!GOOGLE_DRIVE_API_KEY) { sendJson(response, 503, { error: "Google Drive não configurado." }, origin); return; }
-    const fileId = decodeURIComponent(path.slice("/api/media/file/".length));
-    if (!/^[a-zA-Z0-9_-]{10,}$/.test(fileId)) { sendJson(response, 400, { error: "ID de arquivo inválido." }, origin); return; }
-    try {
-      const url = new URL("https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(fileId));
-      url.searchParams.set("alt", "media"); url.searchParams.set("key", GOOGLE_DRIVE_API_KEY);
-      const headers = {}; if (request.headers.range) headers.Range = request.headers.range;
-      const driveResponse = await fetch(url, { headers });
-      if (!driveResponse.ok || !driveResponse.body) { sendJson(response, driveResponse.status || 502, { error: "Não foi possível obter o arquivo público do Drive." }, origin); return; }
-      const responseHeaders = { "Access-Control-Allow-Origin": origin, "Vary": "Origin", "Cache-Control": "public, max-age=300", "Content-Type": driveResponse.headers.get("content-type") || "application/octet-stream", ...(driveResponse.headers.get("content-length") ? { "Content-Length": driveResponse.headers.get("content-length") } : {}), ...(driveResponse.headers.get("content-range") ? { "Content-Range": driveResponse.headers.get("content-range") } : {}), "Accept-Ranges": driveResponse.headers.get("accept-ranges") || "bytes" };
-      response.writeHead(driveResponse.status, responseHeaders); Readable.fromWeb(driveResponse.body).pipe(response);
-    } catch (error) { console.error("Falha ao transmitir mídia", error); sendJson(response, 502, { error: "Falha ao transmitir arquivo do Drive." }, origin); }
     return;
   }
 
