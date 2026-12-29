@@ -52,6 +52,7 @@ let driveFolderUrl = "";
 let mediaLibrary: MediaFile[] = [];
 let currentMedia: MediaState | null = null;
 let mediaSyncApplying = false;
+let lastMediaHeartbeat = 0;
 type MediaFile = { id: string; name: string; mimeType: string; thumbnailLink?: string; webViewLink?: string };
 type MediaState = { id: string; name: string; mimeType: string; action: "show" | "play" | "pause" | "seek" | "close"; currentTime: number; updatedAt: number };
 let activeTab = "base";
@@ -154,7 +155,7 @@ async function registerOwlbear(): Promise<void> {
       const sharedMedia = metadata[ROOM_MEDIA_STATE_KEY];
       if (sharedMedia && typeof sharedMedia === "object") {
         const next = sharedMedia as MediaState;
-        if (!currentMedia || next.updatedAt > currentMedia.updatedAt) { currentMedia = next.action === "close" ? null : next; renderMediaOverlay(); }
+        if (!currentMedia || next.updatedAt > currentMedia.updatedAt) applyIncomingMediaState(next);
       }
       if (typeof sharedBackendUrl === "string") backendUrl = sharedBackendUrl;
       if (view === "master" && isGM) {
@@ -166,8 +167,7 @@ async function registerOwlbear(): Promise<void> {
       const next = event?.data as MediaState;
       if (!next?.id || typeof next.updatedAt !== "number") return;
       if (currentMedia && next.updatedAt <= currentMedia.updatedAt) return;
-      currentMedia = next.action === "close" ? null : next;
-      renderMediaOverlay();
+      applyIncomingMediaState(next);
     });
     obr.broadcast.onMessage(ROLL_CHANNEL, (event: any) => {
       const entry = event?.data as RollEntry;
@@ -392,14 +392,28 @@ async function presentMedia(file: MediaFile): Promise<void> {
   await publishMediaState({ id: file.id, name: file.name, mimeType: file.mimeType, action: file.mimeType.startsWith("video/") ? "play" : "show", currentTime: 0, updatedAt: Date.now() });
   renderMediaOverlay();
 }
+function applyIncomingMediaState(next: MediaState): void {
+  if (next.action === "close") { currentMedia = null; renderMediaOverlay(); return; }
+  const sameMedia = currentMedia?.id === next.id;
+  currentMedia = next;
+  const player = document.querySelector<HTMLVideoElement>("#cicatrizes-media-video");
+  if (sameMedia && player) {
+    if (Math.abs(player.currentTime - next.currentTime) > 1.5) { mediaSyncApplying = true; player.currentTime = Math.max(0, next.currentTime); window.setTimeout(() => { mediaSyncApplying = false; }, 250); }
+    if (next.action === "play" && player.paused) void player.play().catch(() => undefined);
+    if (next.action === "pause" && !player.paused) player.pause();
+    return;
+  }
+  renderMediaOverlay();
+}
 function renderMediaOverlay(): void {
   document.querySelector("#cicatrizes-media-overlay")?.remove(); if (!currentMedia || currentMedia.action === "close") return;
   const state = currentMedia; const video = state.mimeType.startsWith("video/");
   const source = backendUrl.replace(/\/$/, "") + "/api/media/file/" + encodeURIComponent(state.id);
   const overlay = document.createElement("div"); overlay.id = "cicatrizes-media-overlay"; overlay.className = "media-overlay";
-  overlay.innerHTML = `<div class="media-stage"><header class="media-stage-header"><div><span class="eyebrow">CICATRIZES · APRESENTAÇÃO DA MESA</span><h2>${escapeHtml(state.name)}</h2></div>${isGM ? '<button class="btn btn-danger btn-small" data-media-close>Encerrar apresentação</button>' : '<span class="media-live">● APRESENTAÇÃO</span>'}</header><div class="media-stage-content">${video ? `<video id="cicatrizes-media-video" src="${escapeHtml(source)}" ${isGM ? "controls" : ""} playsinline preload="auto"></video>` : `<img src="${escapeHtml(source)}" alt="${escapeHtml(state.name)}">`}</div><footer class="media-stage-footer"><span>${video ? "VÍDEO" : "IMAGEM"} · ${isGM ? "Controles do Mestre" : "Exibição sincronizada"}</span><span>${isGM ? "ESC para fechar · controles sincronizados" : "Aguarde a narração do Mestre"}</span></footer></div>`;
+  overlay.innerHTML = `<div class="media-stage"><header class="media-stage-header"><div><span class="eyebrow">CICATRIZES · APRESENTAÇÃO DA MESA</span><h2>${escapeHtml(state.name)}</h2></div>${isGM ? '<button class="btn btn-danger btn-small" data-media-close>Encerrar apresentação</button>' : video ? '<button class="btn btn-primary btn-small" data-media-enable>Ativar áudio / reprodução</button>' : '<span class="media-live">● APRESENTAÇÃO</span>'}</header><div class="media-stage-content">${video ? `<video id="cicatrizes-media-video" src="${escapeHtml(source)}" ${isGM ? "controls" : ""} playsinline preload="auto"></video>` : `<img src="${escapeHtml(source)}" alt="${escapeHtml(state.name)}">`}</div><footer class="media-stage-footer"><span>${video ? "VÍDEO" : "IMAGEM"} · ${isGM ? "Controles do Mestre" : "Exibição sincronizada"}</span><span>${isGM ? "ESC para fechar · controles sincronizados" : "Aguarde a narração do Mestre"}</span></footer></div>`;
   document.body.append(overlay);
   overlay.querySelector("[data-media-close]")?.addEventListener("click", () => void publishMediaState({ ...state, action: "close", updatedAt: Date.now() }));
+  overlay.querySelector("[data-media-enable]")?.addEventListener("click", () => { const videoElement = overlay.querySelector<HTMLVideoElement>("video"); if (videoElement) { videoElement.muted = false; void videoElement.play().catch(() => notify("O navegador bloqueou a reprodução. Tente novamente no próprio vídeo.", "WARNING")); } });
   const player = overlay.querySelector<HTMLVideoElement>("video");
   if (player) {
     mediaSyncApplying = true;
@@ -408,6 +422,7 @@ function renderMediaOverlay(): void {
       player.addEventListener("play", () => { if (!mediaSyncApplying) void publishMediaState({ ...state, action: "play", currentTime: player.currentTime, updatedAt: Date.now() }); });
       player.addEventListener("pause", () => { if (!mediaSyncApplying && !player.ended) void publishMediaState({ ...state, action: "pause", currentTime: player.currentTime, updatedAt: Date.now() }); });
       player.addEventListener("seeked", () => { if (!mediaSyncApplying) void publishMediaState({ ...state, action: player.paused ? "pause" : "play", currentTime: player.currentTime, updatedAt: Date.now() }); });
+      player.addEventListener("timeupdate", () => { if (!player.paused && Date.now() - lastMediaHeartbeat > 5000) { lastMediaHeartbeat = Date.now(); void publishMediaState({ ...state, action: "play", currentTime: player.currentTime, updatedAt: Date.now() }); } });
     }
   }
 }
