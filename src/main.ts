@@ -154,7 +154,7 @@ async function registerOwlbear(): Promise<void> {
       const sharedMedia = metadata[ROOM_MEDIA_STATE_KEY];
       if (sharedMedia && typeof sharedMedia === "object") {
         const next = sharedMedia as MediaState;
-        if (!currentMedia || next.updatedAt >= currentMedia.updatedAt) { currentMedia = next.action === "close" ? null : next; renderMediaOverlay(); }
+        if (!currentMedia || next.updatedAt > currentMedia.updatedAt) { currentMedia = next.action === "close" ? null : next; renderMediaOverlay(); }
       }
       if (typeof sharedBackendUrl === "string") backendUrl = sharedBackendUrl;
       if (view === "master" && isGM) {
@@ -165,6 +165,7 @@ async function registerOwlbear(): Promise<void> {
     obr.broadcast.onMessage(MEDIA_CHANNEL, (event: any) => {
       const next = event?.data as MediaState;
       if (!next?.id || typeof next.updatedAt !== "number") return;
+      if (currentMedia && next.updatedAt <= currentMedia.updatedAt) return;
       currentMedia = next.action === "close" ? null : next;
       renderMediaOverlay();
     });
@@ -380,11 +381,12 @@ function renderMediaLibrary(): void {
 async function publishMediaState(state: MediaState): Promise<void> {
   if (!isGM) { notify("Somente o Mestre controla a apresentação.", "ERROR"); return; }
   currentMedia = state.action === "close" ? null : state;
-  try { await obr.room.setMetadata({ [ROOM_MEDIA_STATE_KEY]: state }); await obr.broadcast.sendMessage(MEDIA_CHANNEL, state, { destination: "ALL" }); renderMediaOverlay(); }
+  try { await obr.room.setMetadata({ [ROOM_MEDIA_STATE_KEY]: state }); await obr.broadcast.sendMessage(MEDIA_CHANNEL, state, { destination: "ALL" }); if (state.action === "close") renderMediaOverlay(); }
   catch { notify("Não foi possível sincronizar a apresentação.", "ERROR"); }
 }
 async function presentMedia(file: MediaFile): Promise<void> {
   await publishMediaState({ id: file.id, name: file.name, mimeType: file.mimeType, action: file.mimeType.startsWith("video/") ? "play" : "show", currentTime: 0, updatedAt: Date.now() });
+  renderMediaOverlay();
 }
 function renderMediaOverlay(): void {
   document.querySelector("#cicatrizes-media-overlay")?.remove(); if (!currentMedia || currentMedia.action === "close") return;
