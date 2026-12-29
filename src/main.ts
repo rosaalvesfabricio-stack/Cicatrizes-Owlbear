@@ -377,6 +377,10 @@ function renderMediaLibrary(): void {
     const video = file.mimeType.startsWith("video/"); const image = file.mimeType.startsWith("image/");
     return `<article class="media-file"><div class="media-thumb">${file.thumbnailLink ? `<img src="${escapeHtml(file.thumbnailLink)}" alt="" loading="lazy">` : `<span>${video ? "▶" : "▧"}</span>`}</div><div class="media-file-info"><strong>${escapeHtml(file.name)}</strong><small>${video ? "VÍDEO" : image ? "IMAGEM" : escapeHtml(file.mimeType)}</small></div><button class="btn btn-primary btn-small" data-action="present-media" data-media-id="${escapeHtml(file.id)}" ${video || image ? "" : "disabled"}>Apresentar</button></article>`;
   }).join("") : '<div class="empty-state">Nenhuma imagem ou vídeo compatível foi encontrado.</div>';
+  target.querySelectorAll<HTMLButtonElement>('[data-action="present-media"]').forEach((button) => button.addEventListener("click", () => {
+    const file = mediaLibrary.find((item) => item.id === button.dataset.mediaId);
+    if (file) void presentMedia(file);
+  }));
 }
 async function publishMediaState(state: MediaState): Promise<void> {
   if (!isGM) { notify("Somente o Mestre controla a apresentação.", "ERROR"); return; }
