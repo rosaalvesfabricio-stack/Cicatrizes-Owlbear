@@ -307,7 +307,7 @@ async function handleMasterAction(action: string, button: HTMLElement): Promise<
   if (action === "add-media") { await addMedia(); return; }
   if (action === "remove-media") { const id = button.dataset.mediaId; if (id) await removeMedia(id); return; }
   if (action === "present-media") { const file = mediaLibrary.find((item) => item.id === button.dataset.mediaId); if (file) await presentMedia(file); return; }
-  if (action === "close-media") { await publishMediaState({ id: currentMedia?.id ?? "closed", name: currentMedia?.name ?? "", mimeType: currentMedia?.mimeType ?? "", action: "close", currentTime: 0, updatedAt: Date.now() }); return; }
+  if (action === "close-media") { await publishMediaState({ id: currentMedia?.id ?? "closed", name: currentMedia?.name ?? "", url: currentMedia?.url ?? "", mimeType: currentMedia?.mimeType ?? "image", action: "close", currentTime: 0, updatedAt: Date.now() }); return; }
   if (action === "open-token") { const id = button.dataset.token; if (id) openTokenSheet(id); return; }
   if (action === "quick-roll") {
     const formula = document.querySelector<HTMLInputElement>("#quick-formula")?.value ?? "1d20";
