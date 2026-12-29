@@ -263,6 +263,7 @@ function renderMaster(): void {
     <footer class="app-footer">CICATRIZES · EXTENSÃO OWLBEAR · BUILD 0.1.0 · MANUAL 0.9</footer>
   </div>`;
   bindMasterEvents();
+  renderMediaLibrary();
   renderMediaOverlay();
 }
 
