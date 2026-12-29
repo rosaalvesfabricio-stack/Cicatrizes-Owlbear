@@ -48,9 +48,19 @@ let playerName = "Jogador";
 let saveTimer: number | undefined;
 let roomWrite = Promise.resolve();
 let backendUrl = "";
+let driveFolderUrl = "";
+let mediaLibrary: MediaFile[] = [];
+let currentMedia: MediaState | null = null;
+let mediaSyncApplying = false;
+type MediaFile = { id: string; name: string; mimeType: string; thumbnailLink?: string; webViewLink?: string };
+type MediaState = { id: string; name: string; mimeType: string; action: "show" | "play" | "pause" | "seek" | "close"; currentTime: number; updatedAt: number };
 let activeTab = "base";
 let catalogSearch = "";
 let rollFilter = "";
+
+const MEDIA_CHANNEL = `${EXTENSION_ID}/media`;
+const ROOM_MEDIA_FOLDER_KEY = `${EXTENSION_ID}/drive-folder`;
+const ROOM_MEDIA_STATE_KEY = `${EXTENSION_ID}/media-state`;
 
 const OFFICIAL_RACES = [
   "Humanos", "Orcs", "Goblins", "Elfos", "Felinos", "Povo Pedra",
@@ -139,11 +149,24 @@ async function registerOwlbear(): Promise<void> {
         if (view === "master") renderRollHistory();
       }
       const sharedBackendUrl = metadata[DISCORD_BACKEND_KEY];
+      const sharedDriveFolder = metadata[ROOM_MEDIA_FOLDER_KEY];
+      if (typeof sharedDriveFolder === "string") driveFolderUrl = sharedDriveFolder;
+      const sharedMedia = metadata[ROOM_MEDIA_STATE_KEY];
+      if (sharedMedia && typeof sharedMedia === "object") {
+        const next = sharedMedia as MediaState;
+        if (!currentMedia || next.updatedAt >= currentMedia.updatedAt) { currentMedia = next.action === "close" ? null : next; renderMediaOverlay(); }
+      }
       if (typeof sharedBackendUrl === "string") backendUrl = sharedBackendUrl;
       if (view === "master" && isGM) {
         const input = document.querySelector<HTMLInputElement>("#discord-backend-url");
         if (input && document.activeElement !== input) input.value = backendUrl;
       }
+    });
+    obr.broadcast.onMessage(MEDIA_CHANNEL, (event: any) => {
+      const next = event?.data as MediaState;
+      if (!next?.id || typeof next.updatedAt !== "number") return;
+      currentMedia = next.action === "close" ? null : next;
+      renderMediaOverlay();
     });
     obr.broadcast.onMessage(ROLL_CHANNEL, (event: any) => {
       const entry = event?.data as RollEntry;
@@ -152,6 +175,12 @@ async function registerOwlbear(): Promise<void> {
       if (view === "master") renderRollHistory();
     });
     await loadRollHistory();
+    try {
+      const metadata = await obr.room.getMetadata();
+      driveFolderUrl = typeof metadata[ROOM_MEDIA_FOLDER_KEY] === "string" ? metadata[ROOM_MEDIA_FOLDER_KEY] as string : "";
+      const savedMedia = metadata[ROOM_MEDIA_STATE_KEY];
+      if (savedMedia && typeof savedMedia === "object" && (savedMedia as MediaState).action !== "close") currentMedia = savedMedia as MediaState;
+    } catch { /* metadados de mídia indisponíveis */ }
     if (view === "sheet") await initializeSheetView();
     else await initializeMasterView();
   });
@@ -218,7 +247,7 @@ function renderMaster(): void {
       <div class="summary-card accent-amber"><span>ROLAGENS</span><strong>${currentRolls.length}</strong><small>Histórico compartilhado</small></div>
       <div class="summary-card accent-rose"><span>PERFIL</span><strong>${isGM ? "MESTRE" : "JOGADOR"}</strong><small>${isGM ? "Ferramentas de mestre liberadas" : "Acesso de jogador"}</small></div>
     </section>
-    <nav class="master-tabs"><button class="master-tab active" data-master-tab="overview">Visão geral</button><button class="master-tab" data-master-tab="initiative">Iniciativa</button><button class="master-tab" data-master-tab="rolls">Rolagens</button><button class="master-tab" data-master-tab="tools">Ferramentas do Mestre</button><button class="master-tab" data-master-tab="settings">Integrações</button></nav>
+    <nav class="master-tabs"><button class="master-tab active" data-master-tab="overview">Visão geral</button><button class="master-tab" data-master-tab="initiative">Iniciativa</button><button class="master-tab" data-master-tab="rolls">Rolagens</button><button class="master-tab" data-master-tab="tools">Ferramentas do Mestre</button><button class="master-tab" data-master-tab="media">MÍDIA</button><button class="master-tab" data-master-tab="settings">Integrações</button></nav>
     <section class="master-page active" id="master-overview">
       <div class="section-heading"><div><span class="eyebrow">ESTADO DA EXPEDIÇÃO</span><h2>Tokens e personagens</h2></div><button class="btn btn-outline" data-action="refresh">Atualizar cena</button></div>
       <div class="token-list">${roster || `<div class="empty-state">Nenhum token de personagem encontrado na cena.</div>`}</div>
@@ -228,10 +257,12 @@ function renderMaster(): void {
     <section class="master-page" id="master-initiative"><div class="section-heading"><div><span class="eyebrow">COMBATE</span><h2>Ordem de iniciativa</h2></div><button class="btn btn-outline" data-action="refresh">Atualizar</button></div><div class="initiative-list">${initiative.map((entry, index) => `<div class="initiative-row"><span class="rank">${index + 1}</span><strong>${escapeHtml(entry.token.name)}</strong><span class="muted">${escapeHtml(entry.token.sheet?.race || "")}</span><b>${numberText(entry.value)}</b></div>`).join("") || `<div class="empty-state">Sem iniciativas calculáveis. Preencha DES e INT nas fichas.</div>`}</div></section>
     <section class="master-page" id="master-rolls"><div class="section-heading"><div><span class="eyebrow">REGISTRO DA SALA</span><h2>Rolagens compartilhadas</h2></div><button class="btn btn-outline" data-action="export-rolls">Exportar histórico</button></div><div id="roll-history">${rollHistoryMarkup()}</div></section>
     <section class="master-page" id="master-tools">${isGM ? masterToolsMarkup() : `<div class="restricted"><span class="lock">🔒</span><h2>Área exclusiva do Mestre</h2><p>As ferramentas de dano, cura e controle da mesa ficam disponíveis apenas para o papel GM reconhecido pelo Owlbear Rodeo.</p></div>`}</section>
-    <section class="master-page" id="master-settings">${isGM ? `<div class="section-heading"><div><span class="eyebrow">SERVIÇOS EXTERNOS</span><h2>Integrações</h2></div></div><section class="panel-card settings-card"><h3>Discord — backend</h3><p class="muted">Informe a URL do backend que publica as rolagens. O endereço será compartilhado pela sala; o token do bot nunca deve ser colocado aqui nem no código da extensão.</p><label class="field field-violet">URL base do backend<input id="discord-backend-url" type="url" placeholder="https://seu-backend.exemplo.com" value="${escapeHtml(backendUrl)}" /></label><div class="button-row"><button class="btn btn-primary" data-action="save-backend">Salvar endereço</button><button class="btn btn-outline" data-action="test-backend">Testar conexão</button></div><p id="backend-status" class="muted">${backendUrl ? "Endereço compartilhado com a sala." : "Backend ainda não configurado."}</p></section>` : `<div class="restricted"><span class="lock">🔒</span><h2>Configurações exclusivas do Mestre</h2><p>A integração com serviços externos é configurada pelo Mestre da sala.</p></div>`}</section>
+    <section class="master-page" id="master-media">${renderMediaPage()}</section>
+    <section class="master-page" id="master-settings">${isGM ? `<div class="section-heading"><div><span class="eyebrow">SERVIÇOS EXTERNOS</span><h2>Integrações</h2></div></div><section class="panel-card settings-card"><h3>Google Drive — biblioteca de mídia</h3><p class="muted">Cole o link de uma pasta compartilhada como “Qualquer pessoa com o link pode visualizar”. A chave da API fica protegida no backend.</p><label class="field field-amber">Link da pasta do Google Drive<input id="drive-folder-url" type="url" placeholder="https://drive.google.com/drive/folders/..." value="${escapeHtml(driveFolderUrl)}" /></label><div class="button-row"><button class="btn btn-primary" data-action="save-drive-folder">Salvar pasta</button><button class="btn btn-outline" data-action="load-media">Carregar biblioteca</button></div><p id="media-library-status" class="muted">${driveFolderUrl ? "Pasta configurada para esta sala." : "Nenhuma pasta configurada."}</p></section><section class="panel-card settings-card"><h3>Discord — backend</h3><p class="muted">Informe a URL do backend que publica as rolagens. O endereço será compartilhado pela sala; o token do bot nunca deve ser colocado aqui nem no código da extensão.</p><label class="field field-violet">URL base do backend<input id="discord-backend-url" type="url" placeholder="https://seu-backend.exemplo.com" value="${escapeHtml(backendUrl)}" /></label><div class="button-row"><button class="btn btn-primary" data-action="save-backend">Salvar endereço</button><button class="btn btn-outline" data-action="test-backend">Testar conexão</button></div><p id="backend-status" class="muted">${backendUrl ? "Endereço compartilhado com a sala." : "Backend ainda não configurado."}</p></section>` : `<div class="restricted"><span class="lock">🔒</span><h2>Configurações exclusivas do Mestre</h2><p>A integração com serviços externos é configurada pelo Mestre da sala.</p></div>`}</section>
     <footer class="app-footer">CICATRIZES · EXTENSÃO OWLBEAR · BUILD 0.1.0 · MANUAL 0.9</footer>
   </div>`;
   bindMasterEvents();
+  renderMediaOverlay();
 }
 
 function headerMarkup(eyebrow: string, title: string, subtitle: string): string {
@@ -271,6 +302,10 @@ function switchMasterTab(tab: string): void {
 
 async function handleMasterAction(action: string, button: HTMLElement): Promise<void> {
   if (action === "refresh") { await loadSceneTokens(); renderMaster(); return; }
+  if (action === "save-drive-folder") { await saveDriveFolder(); return; }
+  if (action === "load-media") { await loadMediaLibrary(); return; }
+  if (action === "present-media") { const file = mediaLibrary.find((item) => item.id === button.dataset.mediaId); if (file) await presentMedia(file); return; }
+  if (action === "close-media") { await publishMediaState({ id: currentMedia?.id ?? "closed", name: currentMedia?.name ?? "", mimeType: currentMedia?.mimeType ?? "", action: "close", currentTime: 0, updatedAt: Date.now() }); return; }
   if (action === "open-token") { const id = button.dataset.token; if (id) openTokenSheet(id); return; }
   if (action === "quick-roll") {
     const formula = document.querySelector<HTMLInputElement>("#quick-formula")?.value ?? "1d20";
@@ -297,6 +332,79 @@ async function handleMasterAction(action: string, button: HTMLElement): Promise<
   if (action === "test-backend") { if (!isGM) { notify("Somente o Mestre pode testar a integração.", "ERROR"); return; } await testBackend(); return; }
 }
 
+function extractDriveFolderId(value: string): string {
+  const input = value.trim();
+  if (/^[a-zA-Z0-9_-]{10,}$/.test(input)) return input;
+  const match = input.match(/\/folders\/([a-zA-Z0-9_-]+)/) || input.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  return match?.[1] ?? "";
+}
+function renderMediaPage(): string {
+  return `<div class="section-heading"><div><span class="eyebrow">PROJEÇÃO DA MESA</span><h2>Biblioteca de mídia</h2></div><button class="btn btn-outline" data-action="load-media">↻ Atualizar biblioteca</button></div><section class="panel-card media-intro"><div class="media-emblem">▶</div><div><h3>Apresentações cinematográficas</h3><p class="muted">Selecione uma imagem ou vídeo e apresente para todos os participantes. O Mestre controla a reprodução.</p></div></section><div id="media-library" class="media-library"><div class="empty-state">${driveFolderUrl ? "Clique em Carregar biblioteca para buscar os arquivos do Drive." : "Configure a pasta do Google Drive em Integrações."}</div></div>`;
+}
+async function saveDriveFolder(): Promise<void> {
+  if (!isGM) { notify("Somente o Mestre pode configurar a biblioteca.", "ERROR"); return; }
+  const value = document.querySelector<HTMLInputElement>("#drive-folder-url")?.value.trim() ?? "";
+  if (value && !extractDriveFolderId(value)) { notify("O link não parece ser uma pasta válida do Google Drive.", "WARNING"); return; }
+  driveFolderUrl = value;
+  try { await obr.room.setMetadata({ [ROOM_MEDIA_FOLDER_KEY]: value }); notify(value ? "Pasta do Drive salva para esta sala." : "Pasta do Drive removida.", "SUCCESS"); }
+  catch { notify("Não foi possível salvar a pasta na sala.", "ERROR"); }
+}
+async function loadMediaLibrary(): Promise<void> {
+  const target = document.querySelector<HTMLElement>("#media-library");
+  const status = document.querySelector<HTMLElement>("#media-library-status");
+  if (!isGM) { notify("A biblioteca é gerenciada pelo Mestre.", "WARNING"); return; }
+  if (!backendUrl) { if (target) target.innerHTML = '<div class="empty-state">Configure primeiro a URL do backend em Integrações.</div>'; return; }
+  const folderId = extractDriveFolderId(driveFolderUrl);
+  if (!folderId) { if (target) target.innerHTML = '<div class="empty-state">Configure um link válido do Google Drive em Integrações.</div>'; return; }
+  if (target) target.innerHTML = '<div class="empty-state">Consultando o Google Drive…</div>';
+  if (status) status.textContent = "Buscando arquivos públicos da pasta…";
+  try {
+    const response = await fetch(backendUrl.replace(/\/$/, "") + "/api/media/library?folderId=" + encodeURIComponent(folderId));
+    const payload = await response.json() as { files?: MediaFile[]; error?: string };
+    if (!response.ok) throw new Error(payload.error || "HTTP " + response.status);
+    mediaLibrary = Array.isArray(payload.files) ? payload.files : []; renderMediaLibrary();
+    if (status) status.textContent = mediaLibrary.length + " arquivo(s) encontrado(s) no Drive.";
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Falha ao consultar o Drive.";
+    if (target) target.innerHTML = '<div class="empty-state">Falha ao carregar: ' + escapeHtml(message) + '<br><small>Confira se a pasta é pública e se GOOGLE_DRIVE_API_KEY está configurada no backend.</small></div>';
+    if (status) status.textContent = "Falha ao carregar biblioteca.";
+  }
+}
+function renderMediaLibrary(): void {
+  const target = document.querySelector<HTMLElement>("#media-library"); if (!target) return;
+  target.innerHTML = mediaLibrary.length ? mediaLibrary.map((file) => {
+    const video = file.mimeType.startsWith("video/"); const image = file.mimeType.startsWith("image/");
+    return `<article class="media-file"><div class="media-thumb">${file.thumbnailLink ? `<img src="${escapeHtml(file.thumbnailLink)}" alt="" loading="lazy">` : `<span>${video ? "▶" : "▧"}</span>`}</div><div class="media-file-info"><strong>${escapeHtml(file.name)}</strong><small>${video ? "VÍDEO" : image ? "IMAGEM" : escapeHtml(file.mimeType)}</small></div><button class="btn btn-primary btn-small" data-action="present-media" data-media-id="${escapeHtml(file.id)}" ${video || image ? "" : "disabled"}>Apresentar</button></article>`;
+  }).join("") : '<div class="empty-state">Nenhuma imagem ou vídeo compatível foi encontrado.</div>';
+}
+async function publishMediaState(state: MediaState): Promise<void> {
+  if (!isGM) { notify("Somente o Mestre controla a apresentação.", "ERROR"); return; }
+  currentMedia = state.action === "close" ? null : state;
+  try { await obr.room.setMetadata({ [ROOM_MEDIA_STATE_KEY]: state }); await obr.broadcast.sendMessage(MEDIA_CHANNEL, state, { destination: "ALL" }); renderMediaOverlay(); }
+  catch { notify("Não foi possível sincronizar a apresentação.", "ERROR"); }
+}
+async function presentMedia(file: MediaFile): Promise<void> {
+  await publishMediaState({ id: file.id, name: file.name, mimeType: file.mimeType, action: file.mimeType.startsWith("video/") ? "play" : "show", currentTime: 0, updatedAt: Date.now() });
+}
+function renderMediaOverlay(): void {
+  document.querySelector("#cicatrizes-media-overlay")?.remove(); if (!currentMedia || currentMedia.action === "close") return;
+  const state = currentMedia; const video = state.mimeType.startsWith("video/");
+  const source = backendUrl.replace(/\/$/, "") + "/api/media/file/" + encodeURIComponent(state.id);
+  const overlay = document.createElement("div"); overlay.id = "cicatrizes-media-overlay"; overlay.className = "media-overlay";
+  overlay.innerHTML = `<div class="media-stage"><header class="media-stage-header"><div><span class="eyebrow">CICATRIZES · APRESENTAÇÃO DA MESA</span><h2>${escapeHtml(state.name)}</h2></div>${isGM ? '<button class="btn btn-danger btn-small" data-media-close>Encerrar apresentação</button>' : '<span class="media-live">● APRESENTAÇÃO</span>'}</header><div class="media-stage-content">${video ? `<video id="cicatrizes-media-video" src="${escapeHtml(source)}" ${isGM ? "controls" : ""} playsinline preload="auto"></video>` : `<img src="${escapeHtml(source)}" alt="${escapeHtml(state.name)}">`}</div><footer class="media-stage-footer"><span>${video ? "VÍDEO" : "IMAGEM"} · ${isGM ? "Controles do Mestre" : "Exibição sincronizada"}</span><span>${isGM ? "ESC para fechar · controles sincronizados" : "Aguarde a narração do Mestre"}</span></footer></div>`;
+  document.body.append(overlay);
+  overlay.querySelector("[data-media-close]")?.addEventListener("click", () => void publishMediaState({ ...state, action: "close", updatedAt: Date.now() }));
+  const player = overlay.querySelector<HTMLVideoElement>("video");
+  if (player) {
+    mediaSyncApplying = true;
+    player.addEventListener("loadedmetadata", () => { player.currentTime = Math.max(0, state.currentTime || 0); if (state.action === "play") void player.play().catch(() => undefined); mediaSyncApplying = false; }, { once: true });
+    if (isGM) {
+      player.addEventListener("play", () => { if (!mediaSyncApplying) void publishMediaState({ ...state, action: "play", currentTime: player.currentTime, updatedAt: Date.now() }); });
+      player.addEventListener("pause", () => { if (!mediaSyncApplying && !player.ended) void publishMediaState({ ...state, action: "pause", currentTime: player.currentTime, updatedAt: Date.now() }); });
+      player.addEventListener("seeked", () => { if (!mediaSyncApplying) void publishMediaState({ ...state, action: "seek", currentTime: player.currentTime, updatedAt: Date.now() }); });
+    }
+  }
+}
 async function applyHitPointChange(): Promise<void> {
   if (!isGM) { notify("Ação exclusiva do Mestre.", "ERROR"); return; }
   const id = document.querySelector<HTMLSelectElement>("#damage-target")?.value ?? "";
